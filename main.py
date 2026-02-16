@@ -5,6 +5,7 @@ import subprocess
 from datetime import datetime
 from dotenv import load_dotenv
 from openai import OpenAI
+import requests
 from flask import Flask, request, jsonify, send_file
 from werkzeug.utils import secure_filename
 
@@ -46,11 +47,44 @@ def show_loading():
         dots = "." if dots == "..." else dots + "."
         print(f"\r⏳ Transcribing audio{dots}", end="", flush=True)
         time.sleep(0.5)
+#TODO: test transcribe work flow 
+# ----------------------------
+# Send Chunks to Backend API
+# ----------------------------
+def send_chunks_to_backend(segments, room_id: str, access_token: str):
+    """Send transcription chunks to Leganize backend API"""
+    backendUrl = os.getenv("BACKEND_URL")
+    api_url = f"{backendUrl}/api/room/{room_id}/chunks"
+    headers = {
+        "Authorization": f"Bearer {access_token}",
+        "Content-Type": "application/json"
+    }
+    
+    # Format chunks for API
+    chunks = []
+    for seg in segments:
+        chunks.append({
+            "start": seg["start"],
+            "end": seg["end"],
+            "text": seg["text"]
+        })
+    
+    payload = {"chunks": chunks}
+    
+    try:
+        response = requests.post(api_url, json=payload, headers=headers, timeout=30)
+        response.raise_for_status()
+        print(f"✅ Chunks sent to backend successfully")
+        return {"success": True, "response": response.json()}
+    except requests.exceptions.RequestException as e:
+        error_msg = f"❌ Failed to send chunks to backend: {e}"
+        print(error_msg)
+        return {"success": False, "error": str(e)}
 
 # ----------------------------
 # Transcription Function
 # ----------------------------
-def transcribe_audio_to_txt(audio_path: str, return_result=False):
+def transcribe_audio_to_txt(audio_path: str, return_result=False, room_id=None, access_token=None):
     global loading
 
     if not os.path.exists(audio_path):
@@ -130,19 +164,30 @@ def transcribe_audio_to_txt(audio_path: str, return_result=False):
         print(f"\r✅ Transcription finished")
         print(f"📄 Transcript saved to: {output_path}")
         
+        segments_list = [
+            {
+                "start": seg.start,
+                "end": seg.end,
+                "text": seg.text.strip()
+            } for seg in transcript.segments
+        ]
+        
+        # Send chunks to backend if room_id and access_token provided
+        backend_response = None
+        if return_result and room_id and access_token:
+            print(f"📤 Sending chunks to backend (Room ID: {room_id})...")
+            backend_response = send_chunks_to_backend(segments_list, room_id, access_token)
+        
         if return_result:
-            return {
+            result = {
                 "success": True,
                 "transcript_file": output_path,
                 "text": transcript.text,
-                "segments": [
-                    {
-                        "start": seg.start,
-                        "end": seg.end,
-                        "text": seg.text.strip()
-                    } for seg in transcript.segments
-                ]
+                "segments": segments_list
             }
+            if backend_response:
+                result["backend_response"] = backend_response
+            return result
 
     except Exception as e:
         error_msg = f"❌ Error during transcription: {e}"
@@ -195,6 +240,16 @@ def transcribe():
             "error": f"Invalid file type. Allowed: {', '.join(ALLOWED_EXTENSIONS)}"
         }), 400
     
+    # Get roomId and accessToken from form data (required)
+    room_id = request.form.get('roomId')
+    access_token = request.form.get('accessToken')
+    
+    if not room_id:
+        return jsonify({"error": "roomId is required"}), 400
+    
+    if not access_token:
+        return jsonify({"error": "accessToken is required"}), 400
+    
     try:
         # Save uploaded file
         filename = secure_filename(file.filename)
@@ -203,8 +258,13 @@ def transcribe():
         filepath = os.path.join(app.config['UPLOAD_FOLDER'], filename)
         file.save(filepath)
         
-        # Transcribe
-        result = transcribe_audio_to_txt(filepath, return_result=True)
+        # Transcribe and send to backend
+        result = transcribe_audio_to_txt(
+            filepath, 
+            return_result=True,
+            room_id=room_id,
+            access_token=access_token
+        )
         
         # Clean up uploaded file
         if os.path.exists(filepath):

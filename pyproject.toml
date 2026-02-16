@@ -9,6 +9,7 @@ dependencies = [
     "flask>=3.1.2",
     "openai>=2.15.0",
     "python-dotenv>=1.2.1",
+    "requests>=2.31.0",
     "youtube-dl>=2021.12.17",
     "yt-dlp>=2025.10.14",
 ]

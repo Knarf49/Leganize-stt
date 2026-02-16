@@ -1,0 +1,13 @@
+# Docker Compose for Thai STT API
+
+services:
+  stt-api:
+    build: .
+    ports:
+      - "5000:5000"
+    volumes:
+      - ./transcripts:/app/transcripts
+      - ./uploads:/app/uploads
+    environment:
+      - OPENAI_API_KEY=${OPENAI_API_KEY}
+    restart: unless-stopped

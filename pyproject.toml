@@ -1,0 +1,14 @@
+[project]
+name = "stt-thai"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.9"
+dependencies = [
+    "ffmpeg>=1.4",
+    "flask>=3.1.2",
+    "openai>=2.15.0",
+    "python-dotenv>=1.2.1",
+    "youtube-dl>=2021.12.17",
+    "yt-dlp>=2025.10.14",
+]
